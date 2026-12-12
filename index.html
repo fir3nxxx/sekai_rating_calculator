@@ -130,7 +130,7 @@
     padding: 4px 6px;
     border-radius: 6px;
     text-align: center;
-    min-width: 80px;
+    min-width: 86px;
     white-space: nowrap;
   }
   .input-group {
@@ -730,7 +730,7 @@
     <div class="info-section-title">최종 SEKAI RATING 계산식</div>
     <div style="background: #222; padding: 10px 12px; border-radius: 6px; border: 1px solid #333; margin-bottom: 12px;">
       <p style="margin: 0 0 4px 0; color: #aaa;">• FC 점수 = 악곡 레벨 * 24.5</p>
-      <p style="margin: 0 0 6px 0; color: #aaa;">• AP 점수 = 악곡 레벨 * 26 + 11</p>
+      <p style="margin: 0 0 6px 0; color: #aaa;">• AP 점수 = 악곡 레벨 * 26 + 11 (+ 레벨은 레벨에 0.5 가산)</p>
       <p style="margin: 0 0 4px 0; color: #aaa;">• REGULAR : <strong> EXPERT & MASTER 난이도 상위 39곡 점수 총합 (상위 3곡 점수 2배 보너스)</strong></p>
       <p style="margin: 0; color: #aaa;">• APPEND : <strong>APPEND 난이도 상위 26곡 점수 총합 (상위 2곡 점수 2배 보너스) * 1.5</strong></p>
     </div>
@@ -992,7 +992,7 @@
     { name: "DIAMOND III", min: 31000, color: "#8fe" },
     { name: "DIAMOND IV", min: 31500, color: "#8fe" },
     { name: "GARNET I", min: 32000, color: "#f59" },
-    { name: "GARNET II", min: 32500, color: "#f59" },
+    { name: "GARNET II", min: 32250, color: "#f59" },
     { name: "GARNET III", min: 32500, color: "#f59" },
     { name: "GARNET IV", min: 32750, color: "#f59" },
     { name: "EMERALD I", min: 33000, color: "#4d9" },
@@ -1044,8 +1044,37 @@
     { name: "AQUAMARINE IV", min: 40000, color: "#39ccdd" }
   ];
 
+  // 레벨 목록 정의
+  // REGULAR: 25 ~ 37+, 37+ 포함
+  const levelsMAS = [];
+  for (let i = 37; i >= 25; i--) {
+    levelsMAS.push(`${i}+`);
+    levelsMAS.push(`${i}`);
+  }
+
+  // APPEND: 23 ~ 38, 단 38+ 와 23+ 제외
+  const levelsAPD = [];
+  levelsAPD.push('38');
+  for (let i = 37; i >= 24; i--) {
+    levelsAPD.push(`${i}+`);
+    levelsAPD.push(`${i}`);
+  }
+  levelsAPD.push('23');
+
   const dataMAS = {};
   const dataAPD = {};
+
+  function getNumericLevel(lvlStr) {
+    const str = String(lvlStr);
+    if (str.endsWith('+')) {
+      return parseFloat(str.slice(0, -1)) + 0.5;
+    }
+    return parseFloat(str);
+  }
+
+  function getSafeId(lvlStr) {
+    return String(lvlStr).replace('+', 'p');
+  }
 
   function getFormattedYYMMDD() {
     const now = new Date();
@@ -1056,8 +1085,8 @@
   }
 
   function init() {
-    for (let i = 21; i <= 37; i++) dataMAS[i] = { fc: 0, ap: 0 };
-    for (let i = 24; i <= 38; i++) dataAPD[i] = { fc: 0, ap: 0 };
+    levelsMAS.forEach(lvl => dataMAS[lvl] = { fc: 0, ap: 0 });
+    levelsAPD.forEach(lvl => dataAPD[lvl] = { fc: 0, ap: 0 });
 
     loadLocalStorage();
     renderInputs();
@@ -1114,8 +1143,16 @@
     if (!raw) return;
     try {
       const parsed = JSON.parse(raw);
-      if (parsed.mas) Object.assign(dataMAS, parsed.mas);
-      if (parsed.apd) Object.assign(dataAPD, parsed.apd);
+      if (parsed.mas) {
+        levelsMAS.forEach(lvl => {
+          if (parsed.mas[lvl]) dataMAS[lvl] = parsed.mas[lvl];
+        });
+      }
+      if (parsed.apd) {
+        levelsAPD.forEach(lvl => {
+          if (parsed.apd[lvl]) dataAPD[lvl] = parsed.apd[lvl];
+        });
+      }
       if (parsed.nickname !== undefined) document.getElementById('nickname-input').value = parsed.nickname;
       if (parsed.selectedProfileIndex !== undefined) {
         selectedProfileIndex = parsed.selectedProfileIndex;
@@ -1237,23 +1274,21 @@
     const container = document.getElementById('input-container');
     container.innerHTML = '';
     
-    let levels = currentMode === 'mas' 
-      ? Object.keys(dataMAS).map(Number).sort((a, b) => b - a)
-      : Object.keys(dataAPD).map(Number).sort((a, b) => b - a);
-
+    const levels = currentMode === 'mas' ? levelsMAS : levelsAPD;
     const lvlPrefix = currentMode === 'apd' ? 'Lv.APD' : 'Lv.';
 
-    levels.forEach(level => {
-      const data = currentMode === 'mas' ? dataMAS[level] : dataAPD[level];
-      const fcPts = Math.round(level * 24.5);
-      const apPts = Math.round(level * 26 + 11);
+    levels.forEach(levelStr => {
+      const data = currentMode === 'mas' ? dataMAS[levelStr] : dataAPD[levelStr];
+      const numLvl = getNumericLevel(levelStr);
+      const fcPts = Math.round(numLvl * 24.5);
+      const apPts = Math.round(numLvl * 26 + 11);
       
       let badgeBg = '';
       let badgeColor = '#fff';
       if (currentMode === 'mas') {
-        if (level >= 27 && level <= 37) {
+        if (numLvl >= 27) {
           badgeBg = '#c3f';
-        } else if (level >= 21 && level <= 26) {
+        } else {
           badgeBg = '#f47';
         }
       } else {
@@ -1262,18 +1297,18 @@
       
       const row = document.createElement('div');
       row.className = 'row';
-      row.id = `row-${currentMode}-${level}`;
+      row.id = `row-${currentMode}-${getSafeId(levelStr)}`;
       
       row.innerHTML = `
-        <div class="level-label" style="background-color: ${badgeBg}; color: ${badgeColor};">${lvlPrefix}${level}</div>
+        <div class="level-label" style="background-color: ${badgeBg}; color: ${badgeColor};">${lvlPrefix}${levelStr}</div>
         <div class="input-group">
           <div class="input-item">
             <label>FC <span class="pts" style="color: ${badgeBg};">${fcPts}</span></label>
-            <input type="number" min="0" value="${data.fc}" oninput="updateData(${level}, 'fc', this.value)">
+            <input type="number" min="0" value="${data.fc}" oninput="updateData('${levelStr}', 'fc', this.value)">
           </div>
           <div class="input-item">
             <label>AP <span class="pts" style="color: ${badgeBg};">${apPts}</span></label>
-            <input type="number" min="0" value="${data.ap}" oninput="updateData(${level}, 'ap', this.value)">
+            <input type="number" min="0" value="${data.ap}" oninput="updateData('${levelStr}', 'ap', this.value)">
           </div>
         </div>
       `;
@@ -1281,12 +1316,12 @@
     });
   }
 
-  function updateData(level, type, value) {
+  function updateData(levelStr, type, value) {
     const val = parseInt(value) || 0;
     if (currentMode === 'mas') {
-      dataMAS[level][type] = val;
+      dataMAS[levelStr][type] = val;
     } else {
-      dataAPD[level][type] = val;
+      dataAPD[levelStr][type] = val;
     }
 
     calculate();
@@ -1303,38 +1338,44 @@
     const limit = currentMode === 'mas' ? 39 : 26;
     const doubleCount = currentMode === 'mas' ? 3 : 2;
     const data = currentMode === 'mas' ? dataMAS : dataAPD;
+    const levels = currentMode === 'mas' ? levelsMAS : levelsAPD;
     const modePrefix = currentMode === 'apd' ? 'Lv.APD' : 'Lv.';
 
     let apCounts = {};
     let fcCounts = {};
 
-    for (const [level, counts] of Object.entries(data)) {
-      const lvl = parseInt(level);
+    levels.forEach(lvlStr => {
+      const counts = data[lvlStr];
+      if (!counts) return;
+      const numLvl = getNumericLevel(lvlStr);
+
       for (let i = 0; i < counts.ap; i++) {
-        let dupIdx = apCounts[lvl] || 0;
-        apCounts[lvl] = dupIdx + 1;
+        let dupIdx = apCounts[lvlStr] || 0;
+        apCounts[lvlStr] = dupIdx + 1;
         allAchievements.push({
-          lvl: lvl,
+          lvlStr: lvlStr,
+          numLvl: numLvl,
           type: 'AP',
-          score: Math.round(lvl * 26 + 11),
-          key: `${currentMode}_${lvl}_AP_${dupIdx}`
+          score: Math.round(numLvl * 26 + 11),
+          key: `${currentMode}_${lvlStr}_AP_${dupIdx}`
         });
       }
       for (let i = 0; i < counts.fc; i++) {
-        let dupIdx = fcCounts[lvl] || 0;
-        fcCounts[lvl] = dupIdx + 1;
+        let dupIdx = fcCounts[lvlStr] || 0;
+        fcCounts[lvlStr] = dupIdx + 1;
         allAchievements.push({
-          lvl: lvl,
+          lvlStr: lvlStr,
+          numLvl: numLvl,
           type: 'FC',
-          score: Math.round(lvl * 24.5),
-          key: `${currentMode}_${lvl}_FC_${dupIdx}`
+          score: Math.round(numLvl * 24.5),
+          key: `${currentMode}_${lvlStr}_FC_${dupIdx}`
         });
       }
-    }
+    });
 
     allAchievements.sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
-      return b.lvl - a.lvl; 
+      return b.numLvl - a.numLvl; 
     });
 
     let totalSum = 0;
@@ -1348,16 +1389,12 @@
       totalSum += included[i].score * mult;
     }
 
-    let levels = currentMode === 'mas' 
-      ? Object.keys(dataMAS).map(Number)
-      : Object.keys(dataAPD).map(Number);
-
-    levels.forEach(lvl => {
-      const lvlIncluded = included.filter(inc => inc.lvl === lvl);
+    levels.forEach(lvlStr => {
+      const lvlIncluded = included.filter(inc => inc.lvlStr === lvlStr);
       const hasAp = lvlIncluded.some(inc => inc.type === 'AP');
       const hasFc = lvlIncluded.some(inc => inc.type === 'FC');
 
-      const rowEl = document.getElementById(`row-${currentMode}-${lvl}`);
+      const rowEl = document.getElementById(`row-${currentMode}-${getSafeId(lvlStr)}`);
       if (rowEl) {
         rowEl.classList.remove('glow-ap', 'glow-fc');
         if (hasAp) {
@@ -1377,15 +1414,15 @@
       let includedMap = {};
       
       included.forEach(inc => {
-        let key = `${inc.lvl}-${inc.type}`;
-        if (!includedMap[key]) includedMap[key] = { lvl: inc.lvl, type: inc.type, count: 0 };
+        let key = `${inc.lvlStr}-${inc.type}`;
+        if (!includedMap[key]) includedMap[key] = { lvlStr: inc.lvlStr, type: inc.type, count: 0 };
         includedMap[key].count++;
       });
       
       let msgTexts = [];
       for (let key in includedMap) {
         let inc = includedMap[key];
-        msgTexts.push(`${modePrefix}${inc.lvl} ${inc.type} ${inc.count}곡`);
+        msgTexts.push(`${modePrefix}${inc.lvlStr} ${inc.type} ${inc.count}곡`);
       }
       
       infoBox.innerHTML = msgTexts.join(' & ') + ` = 총 ${countedNumber}곡 레이팅 계산 반영 완료`;
@@ -1433,9 +1470,9 @@
     }
   }
 
-  function getDefaultBadgeColor(level, mode) {
+  function getDefaultBadgeColor(numLvl, mode) {
     if (mode === 'apd') return '#f7c';
-    if (level >= 27) return '#c3f';
+    if (numLvl >= 27) return '#c3f';
     return '#f47';
   }
 
@@ -1530,18 +1567,18 @@
           cardDiv.appendChild(addBtn);
         }
 
-        let defaultColor = getDefaultBadgeColor(item.lvl, currentMode);
+        let defaultColor = getDefaultBadgeColor(item.numLvl, currentMode);
         let currentColor = badgeColorState[item.key] || defaultColor;
 
         const badgeDiv = document.createElement('div');
         badgeDiv.className = 'card-level-badge';
         badgeDiv.style.backgroundColor = currentColor;
         badgeDiv.style.color = '#ffffff';
-        badgeDiv.innerText = currentMode === 'apd' ? `APD${item.lvl}` : item.lvl;
+        badgeDiv.innerText = currentMode === 'apd' ? `APD${item.lvlStr}` : item.lvlStr;
 
         badgeDiv.onclick = (e) => {
           e.stopPropagation();
-          if (currentMode === 'mas' && item.lvl >= 27 && item.lvl <= 32) {
+          if (currentMode === 'mas' && item.numLvl >= 27 && item.numLvl < 33) {
             const curr = badgeColorState[item.key] || '#c3f';
             const nextColor = (curr === '#f47') ? '#c3f' : '#f47';
             badgeColorState[item.key] = nextColor;
@@ -1662,8 +1699,16 @@
       reader.onload = (e) => {
         try {
           const rawData = JSON.parse(e.target.result);
-          if (rawData.mas) Object.assign(dataMAS, rawData.mas);
-          if (rawData.apd) Object.assign(dataAPD, rawData.apd);
+          if (rawData.mas) {
+            levelsMAS.forEach(lvl => {
+              dataMAS[lvl] = rawData.mas[lvl] || { fc: 0, ap: 0 };
+            });
+          }
+          if (rawData.apd) {
+            levelsAPD.forEach(lvl => {
+              dataAPD[lvl] = rawData.apd[lvl] || { fc: 0, ap: 0 };
+            });
+          }
           if (rawData.nickname !== undefined) document.getElementById('nickname-input').value = rawData.nickname;
 
           if (rawData.selectedProfileIndex !== undefined) {
@@ -1697,8 +1742,8 @@
 
   function resetData() {
     if (!confirm("모든 입력 내역을 초기화하시겠습니까?")) return;
-    for (let i = 21; i <= 37; i++) dataMAS[i] = { fc: 0, ap: 0 };
-    for (let i = 24; i <= 38; i++) dataAPD[i] = { fc: 0, ap: 0 };
+    levelsMAS.forEach(lvl => dataMAS[lvl] = { fc: 0, ap: 0 });
+    levelsAPD.forEach(lvl => dataAPD[lvl] = { fc: 0, ap: 0 });
     for (let key in jacketMap) delete jacketMap[key];
     for (let key in badgeColorState) delete badgeColorState[key];
     
